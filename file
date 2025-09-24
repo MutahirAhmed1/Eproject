@@ -1,0 +1,270 @@
+<?php
+include("php/query.php");
+include("components/header.php");
+
+// Check if doctor is logged in
+if (!isset($_SESSION['doctor_id'])) {
+    header("Location: doctorLogin.php");
+    exit;
+}
+
+$doctor_id = $_SESSION['doctor_id'];
+
+// Fetch appointments categorized by time
+$today = date('Y-m-d');
+
+// Fetch patient details if search term exists
+$patientDetails = null;
+if (!empty($search)) {
+    $sqlPatient = "SELECT patient_id, name, email, phone, address, gender, dob, created_at 
+                   FROM patients WHERE name LIKE ? LIMIT 1";
+    $stmtPatient = $pdo->prepare($sqlPatient);
+    $stmtPatient->execute(["%$search%"]);
+    $patientDetails = $stmtPatient->fetch(PDO::FETCH_ASSOC);
+}
+
+
+// PAST appointments
+$sqlPast = "
+    SELECT a.id, p.name AS patient_name, a.appointment_datetime, a.status 
+    FROM appointments a
+    JOIN patients p ON a.patient_id = p.patient_id
+    WHERE a.doctor_id = ? AND DATE(a.appointment_datetime) < ?
+    ORDER BY a.appointment_datetime DESC";
+$stmtPast = $pdo->prepare($sqlPast);
+$stmtPast->execute([$doctor_id, $today]);
+$pastAppointments = $stmtPast->fetchAll(PDO::FETCH_ASSOC);
+
+// TODAY appointments
+$sqlToday = "
+    SELECT a.id, p.name AS patient_name, a.appointment_datetime, a.status 
+    FROM appointments a
+    JOIN patients p ON a.patient_id = p.patient_id
+    WHERE a.doctor_id = ? AND DATE(a.appointment_datetime) = ?
+    ORDER BY a.appointment_datetime ASC";
+$stmtToday = $pdo->prepare($sqlToday);
+$stmtToday->execute([$doctor_id, $today]);
+$todayAppointments = $stmtToday->fetchAll(PDO::FETCH_ASSOC);
+
+// UPCOMING appointments
+$sqlUpcoming = "
+    SELECT a.id, p.name AS patient_name, a.appointment_datetime, a.status 
+    FROM appointments a
+    JOIN patients p ON a.patient_id = p.patient_id
+    WHERE a.doctor_id = ? AND DATE(a.appointment_datetime) > ?
+    ORDER BY a.appointment_datetime ASC";
+$stmtUpcoming = $pdo->prepare($sqlUpcoming);
+$stmtUpcoming->execute([$doctor_id, $today]);
+$upcomingAppointments = $stmtUpcoming->fetchAll(PDO::FETCH_ASSOC);
+?>
+
+<div class="container mt-5 p-5">
+    <h2 class="page-title">All Appointments Record</h2>
+     <div class="container my-3 p-5">
+    <form method="GET" class="d-flex mb-4">
+        <input type="text" name="search" class="form-control me-2" placeholder="Search by Patient Name" value="<?= htmlspecialchars($search); ?>">
+        <button type="submit" class="btn btn-primary">Search</button>
+        <?php if (!empty($search) && $patientDetails): ?>
+    <div class="d-flex justify-content-center my-4">
+        <div class="card shadow-lg" style="width: 28rem;">
+            <div class="card-header bg-primary text-white text-center">
+                Patient Details
+            </div>
+            <div class="card-body">
+                <h5 class="card-title text-center mb-3"><?= htmlspecialchars($patientDetails['name']); ?></h5>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item"><strong>Email:</strong> <?= htmlspecialchars($patientDetails['email']); ?></li>
+                    <li class="list-group-item"><strong>Phone:</strong> <?= htmlspecialchars($patientDetails['phone']); ?></li>
+                    <li class="list-group-item"><strong>Gender:</strong> <?= htmlspecialchars($patientDetails['gender']); ?></li>
+                    <li class="list-group-item"><strong>Date of Birth:</strong> <?= htmlspecialchars(date('d M Y', strtotime($patientDetails['dob']))); ?></li>
+                    <li class="list-group-item"><strong>Address:</strong> <?= htmlspecialchars($patientDetails['address']); ?></li>
+                    <li class="list-group-item"><strong>Created At:</strong> <?= htmlspecialchars(date('d M Y', strtotime($patientDetails['created_at']))); ?></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+<?php elseif (!empty($search)): ?>
+    <div class="alert alert-danger text-center">No patient found with name "<?= htmlspecialchars($search); ?>"</div>
+<?php endif; ?>
+
+    </form>
+</div>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <!-- Back Button -->
+    <a href="doctorDashboard.php" class="btn btn-secondary">← Back to Dashboard</a>
+        </div>
+
+    <!-- TODAY'S APPOINTMENTS -->
+    <div class="card mb-4">
+        <div class="card-header bg-info text-white">Today's Appointments</div>
+        <div class="card-body">
+            <?php if (!empty($todayAppointments)): ?>
+                <table class="table table-striped">
+                    <thead>
+                        <tr>
+                            <th>Patient Name</th>
+                            <th>Date & Time</th>
+                            <th>Status / Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($todayAppointments as $appt): ?>
+                            <tr>
+                                <td><?= htmlspecialchars($appt['patient_name']); ?></td>
+                                <td><?= htmlspecialchars(date('d M Y h:i A', strtotime($appt['appointment_datetime']))); ?></td>
+                                <td>
+                                    <?php if ($appt['status'] == 'Pending'): ?>
+                                        <a href="updateAppointmentStatus.php?id=<?= $appt['id']; ?>&status=Done" class="btn btn-success btn-sm">Done</a>
+                                        <a href="updateAppointmentStatus.php?id=<?= $appt['id']; ?>&status=Cancelled" class="btn btn-danger btn-sm">Cancelled</a>
+                                        <a href="updateAppointmentStatus.php?id=<?= $appt['id']; ?>&status=Missed" class="btn btn-warning btn-sm">Missed</a>
+                                    <?php else: ?>
+                                        <span class="badge 
+                                            <?php 
+                                                if($appt['status'] == 'Done') echo 'bg-success';
+                                                elseif($appt['status'] == 'Cancelled') echo 'bg-danger';
+                                                elseif($appt['status'] == 'Missed') echo 'bg-secondary';
+                                                else echo 'bg-warning text-dark';
+                                            ?>">
+                                            <?= htmlspecialchars($appt['status']); ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php else: ?>
+                <p>No appointments for today.</p>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <!-- UPCOMING APPOINTMENTS -->
+    <div class="card mb-4">
+        <div class="card-header bg-primary text-white">Upcoming Appointments</div>
+        <div class="card-body">
+            <?php if (!empty($upcomingAppointments)): ?>
+                <table class="table table-striped">
+                    <thead>
+                        <tr>
+                            <th>Patient Name</th>
+                            <th>Date & Time</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($upcomingAppointments as $appt): ?>
+                            <tr>
+                                <td><?= htmlspecialchars($appt['patient_name']); ?></td>
+                                <td><?= htmlspecialchars(date('d M Y h:i A', strtotime($appt['appointment_datetime']))); ?></td>
+                                <td>
+                                    <span class="badge 
+                                        <?php 
+                                            if($appt['status'] == 'Done') echo 'bg-success';
+                                            elseif($appt['status'] == 'Cancelled') echo 'bg-danger';
+                                            elseif($appt['status'] == 'Missed') echo 'bg-secondary';
+                                            else echo 'bg-warning text-dark';
+                                        ?>">
+                                        <?= htmlspecialchars($appt['status']); ?>
+                                    </span>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php else: ?>
+                <p>No upcoming appointments.</p>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <!-- PAST APPOINTMENTS -->
+    <div class="card mb-4">
+        <div class="card-header bg-secondary text-white">Past Appointments</div>
+        <div class="card-body">
+            <?php if (!empty($pastAppointments)): ?>
+                <table class="table table-striped">
+                    <thead>
+                        <tr>
+                            <th>Patient Name</th>
+                            <th>Date & Time</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($pastAppointments as $appt): ?>
+                            <tr>
+                                <td><?= htmlspecialchars($appt['patient_name']); ?></td>
+                                <td><?= htmlspecialchars(date('d M Y h:i A', strtotime($appt['appointment_datetime']))); ?></td>
+                                <td>
+                                    <span class="badge 
+                                        <?php 
+                                            if($appt['status'] == 'Done') echo 'bg-success';
+                                            elseif($appt['status'] == 'Cancelled') echo 'bg-danger';
+                                            elseif($appt['status'] == 'Missed') echo 'bg-secondary';
+                                            else echo 'bg-warning text-dark';
+                                        ?>">
+                                        <?= htmlspecialchars($appt['status']); ?>
+                                    </span>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php else: ?>
+                <p>No past appointments.</p>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<?php include("components/footer.php"); ?>
+
+<?php 
+include("php/query.php");
+include("components/header.php");
+if (!isset($_SESSION['user_id'])) {
+    header("Location: login.php");
+    exit();
+}
+?>
+<div class="container mt-5 p-5">
+<h3 class="mb-4">My Appointments</h3>
+<a href="book_appointment.php" class="btn btn-primary mb-3">Book New Appointment</a>
+<a href="logout.php" class="btn btn-danger mb-3">Logout</a>
+
+<table class="table table-bordered table-striped">
+<thead>
+<tr>
+<th>ID</th>
+<th>Doctor</th>
+<th>Date</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody>
+<?php
+$user_id = $_SESSION['user_id'];
+$stmt = $pdo->prepare("SELECT * FROM appointments WHERE user_id = ?");
+$stmt->execute([$user_id]);
+$appointments = $stmt->fetchAll();
+
+if ($appointments) {
+    foreach ($appointments as $row) {
+        echo "<tr>
+                <td>{$row['id']}</td>
+                <td>{$row['doctor_name']}</td>
+                <td>{$row['appointment_datetime']}</td>
+              </tr>";
+    }
+} else {
+    echo "<tr><td colspan='4' class='text-center'>No appointments found</td></tr>";
+}
+?>
+</tbody>
+</table>
+</div>
+<?php
+include("components/footer.php");
+?>
+
